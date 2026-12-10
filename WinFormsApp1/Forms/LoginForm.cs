@@ -94,13 +94,15 @@ public sealed class LoginForm : Form
 
     private void LoginButton_Click(object? sender, EventArgs e)
     {
-        UserAccount? account = AuthenticationService.Authenticate(
+        bool authenticated = AuthenticationService.TryAuthenticate(
             usernameTextBox.Text,
-            passwordTextBox.Text);
+            passwordTextBox.Text,
+            out UserAccount? account,
+            out string errorMessage);
 
-        if (account is null)
+        if (!authenticated || account is null)
         {
-            errorLabel.Text = "The username or password is incorrect.";
+            errorLabel.Text = errorMessage;
             passwordTextBox.Clear();
             passwordTextBox.Focus();
             return;

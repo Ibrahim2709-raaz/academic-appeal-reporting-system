@@ -8,6 +8,11 @@ public static class AuthenticationService
 {
     private const int Iterations = 100_000;
     private const int HashLength = 32;
+    private const int MaximumFailedAttempts = 5;
+    private static readonly TimeSpan LockoutDuration = TimeSpan.FromSeconds(30);
+    private static readonly Dictionary<string, FailedSignInState> FailedSignIns =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object FailedSignInsLock = new();
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -22,26 +27,102 @@ public static class AuthenticationService
 
     public static UserAccount? Authenticate(string username, string password)
     {
-        EnsureDemoAccountsExist();
-
-        UserAccount? account = LoadAccounts().FirstOrDefault(item =>
-            string.Equals(item.Username, username.Trim(), StringComparison.OrdinalIgnoreCase));
-
-        if (account is null)
-            return null;
-
-        byte[] salt = Convert.FromBase64String(account.Salt);
-        byte[] expectedHash = Convert.FromBase64String(account.PasswordHash);
-        byte[] actualHash = Rfc2898DeriveBytes.Pbkdf2(
-            password,
-            salt,
-            Iterations,
-            HashAlgorithmName.SHA256,
-            HashLength);
-
-        return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash)
+        return TryAuthenticate(username, password, out UserAccount? account, out _)
             ? account
             : null;
+    }
+
+    public static bool TryAuthenticate(
+        string username,
+        string password,
+        out UserAccount? account,
+        out string errorMessage)
+    {
+        account = null;
+        errorMessage = string.Empty;
+
+        string normalizedUsername = username.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedUsername) || string.IsNullOrEmpty(password))
+        {
+            errorMessage = "Enter both your username and password.";
+            return false;
+        }
+
+        if (TryGetRemainingLockout(normalizedUsername, out TimeSpan remaining))
+        {
+            errorMessage = $"Too many unsuccessful attempts. Try again in {Math.Ceiling(remaining.TotalSeconds)} seconds.";
+            return false;
+        }
+
+        EnsureDemoAccountsExist();
+
+        UserAccount? candidate = LoadAccounts().FirstOrDefault(item =>
+            string.Equals(item.Username, normalizedUsername, StringComparison.OrdinalIgnoreCase));
+
+        bool passwordMatches = false;
+        if (candidate is not null)
+        {
+            byte[] salt = Convert.FromBase64String(candidate.Salt);
+            byte[] expectedHash = Convert.FromBase64String(candidate.PasswordHash);
+            byte[] actualHash = Rfc2898DeriveBytes.Pbkdf2(
+                password,
+                salt,
+                Iterations,
+                HashAlgorithmName.SHA256,
+                HashLength);
+
+            passwordMatches = CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
+        }
+
+        if (!passwordMatches)
+        {
+            RecordFailedSignIn(normalizedUsername);
+            errorMessage = "The username or password is incorrect.";
+            return false;
+        }
+
+        lock (FailedSignInsLock)
+            FailedSignIns.Remove(normalizedUsername);
+
+        account = candidate;
+        return true;
+    }
+
+    private static bool TryGetRemainingLockout(string username, out TimeSpan remaining)
+    {
+        lock (FailedSignInsLock)
+        {
+            if (!FailedSignIns.TryGetValue(username, out FailedSignInState? state) ||
+                state.LockedUntil is null)
+            {
+                remaining = TimeSpan.Zero;
+                return false;
+            }
+
+            remaining = state.LockedUntil.Value - DateTimeOffset.UtcNow;
+            if (remaining > TimeSpan.Zero)
+                return true;
+
+            FailedSignIns.Remove(username);
+            remaining = TimeSpan.Zero;
+            return false;
+        }
+    }
+
+    private static void RecordFailedSignIn(string username)
+    {
+        lock (FailedSignInsLock)
+        {
+            if (!FailedSignIns.TryGetValue(username, out FailedSignInState? state))
+            {
+                state = new FailedSignInState();
+                FailedSignIns[username] = state;
+            }
+
+            state.Attempts++;
+            if (state.Attempts >= MaximumFailedAttempts)
+                state.LockedUntil = DateTimeOffset.UtcNow.Add(LockoutDuration);
+        }
     }
 
     public static void EnsureDemoAccountsExist()
@@ -96,5 +177,11 @@ public static class AuthenticationService
             Salt = salt,
             PasswordHash = passwordHash
         };
+    }
+
+    private sealed class FailedSignInState
+    {
+        public int Attempts { get; set; }
+        public DateTimeOffset? LockedUntil { get; set; }
     }
 }

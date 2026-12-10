@@ -1,4 +1,4 @@
-# Visual Studio and .NET build output
+# Visual Studio / .NET
 .vs/
 **/bin/
 **/obj/
@@ -7,23 +7,24 @@
 *.userosscache
 *.sln.docstates
 
-# Test and coverage output
-TestResults/
-coverage/
-*.coverage
-*.coveragexml
+# Local application data and generated cases
+users.json
+Appeals/
+**/Appeal Reporting System/
+*.log
 
-# Python-generated files and local environments
-**/__pycache__/
+# Python
+__pycache__/
 *.py[cod]
 .venv/
 venv/
 
-# Local configuration and secrets
-.env
-.env.*
-!.env.example
+# Test and publish output
+TestResults/
+publish/
+artifacts/
 
-# Operating-system files
+# OS/editor files
 .DS_Store
 Thumbs.db
+*.tmp

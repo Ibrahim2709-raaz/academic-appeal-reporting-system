@@ -1,12 +1,4 @@
-* text=auto
-
-*.cs text eol=crlf
-*.csproj text eol=crlf
-*.slnx text eol=crlf
-*.resx text eol=crlf
-*.Designer.cs whitespace=-trailing-space
-
-*.md text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
-*.py text eol=lf
+* text=auto eol=crlf
+*.cs text diff=csharp
+*.py text diff=python
+*.md text diff=markdown
